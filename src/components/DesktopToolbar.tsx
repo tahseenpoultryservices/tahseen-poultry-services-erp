@@ -1,4 +1,4 @@
-﻿import { Button } from "@/components/ui/button";
+import { Button } from "@/components/ui/button";
 import { cn } from "@/lib/utils";
 import {
   Plus,
@@ -38,6 +38,7 @@ export interface ToolbarActions {
   mode?: "view" | "add" | "edit";
   saving?: boolean;
   disabledKeys?: string[];
+  allowNavigationOutsideView?: boolean;
 
   /** Module name used in the toolbar action log. */
   moduleName?: string;
@@ -69,6 +70,7 @@ export function DesktopToolbar(props: ToolbarActions) {
     mode = "view",
     saving = false,
     disabledKeys = [],
+    allowNavigationOutsideView = false,
     moduleName,
     currentDate,
   } = props;
@@ -259,10 +261,11 @@ export function DesktopToolbar(props: ToolbarActions) {
       (button.key === "save" || button.key === "update")) ||
     (mode !== "view" &&
       (button.key === "edit" ||
-        button.key === "first" ||
-        button.key === "previous" ||
-        button.key === "next" ||
-        button.key === "last" ||
+        (!allowNavigationOutsideView &&
+          (button.key === "first" ||
+            button.key === "previous" ||
+            button.key === "next" ||
+            button.key === "last")) ||
         button.key === "preview" ||
         button.key === "print"));
 

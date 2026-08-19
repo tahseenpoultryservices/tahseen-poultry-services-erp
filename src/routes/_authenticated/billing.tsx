@@ -1,4 +1,4 @@
-﻿import { createFileRoute } from "@tanstack/react-router";
+import { createFileRoute } from "@tanstack/react-router";
 import { useEffect, useMemo, useRef, useState, useCallback } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import {
@@ -11,7 +11,7 @@ import { fmtMoney } from "@/lib/format";
 import { ERP_MODULE_KEYS, usePermissions } from "@/lib/permissions";
 import { Input } from "@/components/ui/input";
 import { cn } from "@/lib/utils";
-import { UserPlus, Search } from "lucide-react";
+import { CalendarDays, UserPlus, Search } from "lucide-react";
 import logoUrl from "@/assets/logo-premium.png";
 
 import { toast } from "sonner";
@@ -514,6 +514,7 @@ function BillingPage() {
   };
   const [activeDate, setActiveDate] = useState(today);
   const [dateInputText, setDateInputText] = useState(() => formatDateInputDDMMYYYY(today));
+  const billingDatePickerRef = useRef<HTMLInputElement>(null);
   const previousVoucherDateRef = useRef<string | null>(null);
   const [newVoucherMode, setNewVoucherMode] = useState(false);
 
@@ -1139,6 +1140,27 @@ function BillingPage() {
     if (targetDate) await openBillingDate(targetDate);
   };
 
+  const openBillingSavedDate = async (direction: "previous" | "next") => {
+    if (!user) return;
+    const before = direction === "previous";
+    const query = supabase
+      .from("daily_bills")
+      .select("date")
+      .eq("user_id", user.id)
+      .order("date", { ascending: !before })
+      .limit(1);
+    const { data, error } = before
+      ? await query.lt("date", activeDate)
+      : await query.gt("date", activeDate);
+    if (error) {
+      toast.error("Could not open saved billing date", { description: error.message });
+      return;
+    }
+    const target = data?.[0]?.date;
+    if (target) await openBillingDate(target);
+    else toast.info(before ? "Already at first saved voucher" : "No later saved voucher");
+  };
+
   const cancelBilling = async () => {
     if (!newVoucherMode) {
       setPendingBills([]);
@@ -1761,43 +1783,55 @@ const currentOutstanding =
         </div>
       </div>
 
-      <fieldset
-        disabled={voucherLocked}
-        className="relative z-30 m-0 min-w-0 shrink-0 rounded-[26px] border border-white/90 bg-white/52 px-5 py-3 shadow-[0_22px_55px_rgba(59,130,246,0.12),inset_0_1px_0_rgba(255,255,255,1)] backdrop-blur-3xl disabled:cursor-not-allowed disabled:opacity-70"
-      >
+      <div className="relative z-30 m-0 min-w-0 shrink-0 rounded-[26px] border border-white/90 bg-white/52 px-5 py-3 shadow-[0_22px_55px_rgba(59,130,246,0.12),inset_0_1px_0_rgba(255,255,255,1)] backdrop-blur-3xl">
         <div className="grid grid-cols-[92px_360px_150px_145px_58px_145px_minmax(155px,1fr)] items-center gap-x-4 gap-y-3 text-[13px]">
           <FormLabel>Date</FormLabel>
-          <div className="w-[185px]">
+          <div className="relative w-[165px]">
             <Input
-            type="text"
-            inputMode="numeric"
-            value={dateInputText}
-            disabled={voucherLocked}
-            placeholder="DD/MM/YYYY"
-            onChange={(e) => setDateInputText(e.target.value)}
-            onBlur={() => {
-              const parsed = parseDateInputDDMMYYYY(dateInputText);
-              if (parsed) {
-                void openBillingDate(parsed);
-              } else {
-                setDateInputText(formatDateInputDDMMYYYY(activeDate));
-              }
-            }}
-            onKeyDown={(e) => {
-              if (e.key === "Enter") {
-                e.preventDefault();
+              type="text"
+              inputMode="numeric"
+              value={dateInputText}
+              placeholder="DD/MM/YYYY"
+              onChange={(e) => setDateInputText(e.target.value)}
+              onBlur={() => {
                 const parsed = parseDateInputDDMMYYYY(dateInputText);
-                if (parsed) {
-                  void openBillingDate(parsed);
-                } else {
-                  setDateInputText(formatDateInputDDMMYYYY(activeDate));
+                if (parsed) void openBillingDate(parsed);
+                else setDateInputText(formatDateInputDDMMYYYY(activeDate));
+              }}
+              onKeyDown={(e) => {
+                if (e.key === "Enter") {
+                  e.preventDefault();
+                  const parsed = parseDateInputDDMMYYYY(dateInputText);
+                  if (parsed) void openBillingDate(parsed);
+                  else setDateInputText(formatDateInputDDMMYYYY(activeDate));
                 }
-              }
-            }}
-            className="h-9 rounded-lg px-2 font-semibold"
-          />
+              }}
+              className="h-9 rounded-lg px-2 pr-10 font-semibold tabular-nums"
+            />
+            <button
+              type="button"
+              aria-label="Open billing calendar"
+              onClick={() => billingDatePickerRef.current?.showPicker()}
+              className="absolute right-0 top-0 flex h-9 w-9 items-center justify-center rounded-r-lg text-slate-600 hover:bg-sky-100 disabled:cursor-not-allowed"
+            >
+              <CalendarDays className="h-4 w-4" />
+            </button>
+            <input
+              ref={billingDatePickerRef}
+              type="date"
+              aria-label="Choose billing date"
+              value={activeDate}
+              onChange={(event) => {
+                if (event.target.value) void openBillingDate(event.target.value);
+              }}
+              className="sr-only"
+            />
           </div>
 
+          <fieldset
+            disabled={voucherLocked}
+            className="contents [&:disabled>*]:cursor-not-allowed [&:disabled>*]:opacity-70"
+          >
           <FormLabel className="whitespace-nowrap">
             Shortage / Excess
           </FormLabel>
@@ -1807,7 +1841,6 @@ const currentOutstanding =
               type="number"
               step="0.01"
               value={shortage}
-              disabled={voucherLocked}
               onChange={(e) => setShortage(e.target.value)}
               onKeyDown={(e) => {
                 if (e.key === "Enter") {
@@ -1825,8 +1858,7 @@ const currentOutstanding =
             <div className="relative">
               <Input
                 value={itemDesc}
-                disabled={voucherLocked}
-                onChange={(e) => setItemDesc(e.target.value)}
+                  onChange={(e) => setItemDesc(e.target.value)}
                 className="h-9 rounded-lg px-2 pr-8 font-bold uppercase"
               />
               <Search className="absolute right-2 top-1/2 h-4 w-4 -translate-y-1/2 text-blue-700/65" />
@@ -1850,7 +1882,6 @@ const currentOutstanding =
               value={draft.customer_id ?? draft.vendor_id}
               label={draft.customer_name}
               resetSignal={draftResetSignal}
-              disabled={voucherLocked}
               onClear={() =>
                 setDraft((d) => ({
                   ...d,
@@ -1875,7 +1906,6 @@ const currentOutstanding =
               step="0.001"
               inputMode="decimal"
               value={draft.weight}
-              disabled={voucherLocked}
               onChange={(e) =>
                 setDraft((d) => ({ ...d, weight: e.target.value }))
               }
@@ -1898,7 +1928,6 @@ const currentOutstanding =
               step="0.01"
               inputMode="decimal"
               value={draft.rate}
-              disabled={voucherLocked}
               onChange={(e) =>
                 setDraft((d) => ({ ...d, rate: e.target.value }))
               }
@@ -1927,7 +1956,6 @@ const currentOutstanding =
             <Input
               data-entry="remarks"
               value={draft.remarks}
-              disabled={voucherLocked}
               onChange={(e) =>
                 setDraft((d) => ({ ...d, remarks: e.target.value }))
               }
@@ -1940,8 +1968,9 @@ const currentOutstanding =
               className="h-9 rounded-lg px-2"
             />
           </div>
+          </fieldset>
         </div>
-      </fieldset>
+      </div>
 
       <div className="relative z-0 flex min-h-0 flex-1 flex-col overflow-hidden rounded-[26px] border border-white/90 bg-white/46 shadow-[0_24px_60px_rgba(59,130,246,0.13),inset_0_1px_0_rgba(255,255,255,1)] backdrop-blur-3xl">
         <div className="min-h-0 flex-1 overscroll-contain overflow-auto">
@@ -2313,12 +2342,13 @@ const currentOutstanding =
     }}
         onCancel={() => void cancelBilling()}
         onFirst={() => void openBillingBoundaryDate("first")}
-        onPrevious={() => void openBillingDate(shiftDate(activeDate, -1))}
-        onNext={() => void openBillingDate(shiftDate(activeDate, 1))}
+        onPrevious={() => void openBillingSavedDate("previous")}
+        onNext={() => void openBillingSavedDate("next")}
         onLast={() => void openBillingBoundaryDate("last")}
         onPrintPreview={() => printBills(selectedCount > 0)}
         onPrint={() => printBills(selectedCount > 0)}
         onClose={() => window.history.back()}
+        allowNavigationOutsideView
         disabledKeys={[
           ...(!canPrint ? ["print", "preview"] : []),
           ...(pendingBills.length === 0 ? ["save"] : []),
